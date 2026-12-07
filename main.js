@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { drawPosterLogo, loadPosterFonts } from './posterLogo.js';
 
 // HTML elements
@@ -46,6 +47,7 @@ function closeAllPopups({ restoreFocus = true } = {}) {
         introPulseDone = true;
         pulseKeyObjects();
         revealPosterLogo();
+        revealBike();
     }
 }
 
@@ -304,7 +306,135 @@ function setProgress(pct) {
     progressLabel.textContent = `${Math.round(pct)}%`;
 }
 
+// Give an interactive object its own materials so glow doesn't leak onto shared ones
+function prepareGlow(group) {
+    const glowMaterials = [];
+    group.traverse(mesh => {
+        if (!mesh.isMesh) return;
+        const clone = (m) => {
+            const c = m.clone();
+            if (c.emissive) {
+                c.userData.baseEmissive = c.emissive.clone();
+                c.userData.baseEmissiveIntensity = c.emissiveIntensity;
+                glowMaterials.push(c);
+            }
+            return c;
+        };
+        mesh.material = Array.isArray(mesh.material) ? mesh.material.map(clone) : clone(mesh.material);
+    });
+    group.userData.glowMaterials = glowMaterials;
+}
+
 const loader = new GLTFLoader();
+loader.setMeshoptDecoder(MeshoptDecoder); // lets meshopt-compressed GLBs (gltf-transform optimize) load
+
+// Bike (2008 BMW S1000RR): parked outside the room on the ground, beside the open left edge.
+// The room's black base ends at z ≈ 4.0 and the ground outside is at y = 0.
+const BIKE = {
+    url: "/bike.glb",
+    length: 5.5,                          // nose-to-tail size in room units
+    position: new THREE.Vector3(0.5, 0, 5.9), // x (+ = toward the front), ground height, z (+ = further left/out)
+    rotationY: Math.PI / 2,               // long axis runs front-to-back, parallel to the room's edge
+    wheelRadius: 0.15,                    // rear wheel radius as a fraction of length (wheelie pivots on its axle)
+    wheelieAngle: 0.5,                    // how far the front lifts, in radians (~29°)
+    slideFrom: 3,                         // reveal: rolls forward this far into its spot while fading in
+};
+const bikeReveal = { bike: null, materials: [], ready: false, pending: false };
+
+// Called once the room has loaded, so the bike's download doesn't slow down the room's
+function loadBike() {
+    loader.load(BIKE.url, async (bikeGlb) => {
+        const model = bikeGlb.scene;
+
+        // The export ships with a rear paddock stand: drop it so it doesn't skew the sizing or lift off during a wheelie
+        model.children.filter(c => c.name.toLowerCase().startsWith("bikestand")).forEach(c => model.remove(c));
+
+        // Blender export points the nose down +X; turn it to +Z, which the pivot/wheelie code below expects
+        model.rotation.y = -Math.PI / 2;
+        model.updateMatrixWorld(true);
+
+        // Size it by its longest horizontal side
+        const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
+        model.scale.setScalar(BIKE.length / Math.max(size.x, size.z));
+
+        // Centre it on x/z and put its wheels at y = 0, so the wrapper's position is its floor contact point
+        const box = new THREE.Box3().setFromObject(model);
+        const center = box.getCenter(new THREE.Vector3());
+        model.position.sub(new THREE.Vector3(center.x, box.min.y, center.z));
+
+        model.traverse(child => {
+            if (!child.isMesh) return;
+            child.castShadow = true;
+            child.receiveShadow = true;
+        });
+
+        // Pivot at the rear axle (the model's -z end; the front wheel is at +z) so a wheelie
+        // rotates the bike around its back wheel while the tyre stays on the ground
+        const r = BIKE.wheelRadius * BIKE.length;
+        const pivot = new THREE.Group();
+        pivot.position.set(0, r, -BIKE.length / 2 + r);
+        model.position.sub(pivot.position);
+        pivot.add(model);
+
+        // Wrap it so clicks act on a single named object (no prepareGlow: the bike doesn't glow on hover)
+        const bike = new THREE.Group();
+        bike.name = "Bike";
+        bike.userData.pivot = pivot;
+        bike.add(pivot);
+        bike.position.copy(BIKE.position);
+        bike.rotation.y = BIKE.rotationY;
+        bike.userData.interactive = true;
+        bike.visible = false;
+
+        // Do the expensive GPU work before it's shown, spread out so it doesn't stall a frame:
+        // compile its shaders in both the opaque and the transparent (fading) variants, then
+        // upload its textures a few per frame.
+        const materials = new Set();
+        bike.traverse(o => o.isMesh && [].concat(o.material).forEach(m => materials.add(m)));
+        bikeReveal.materials = [...materials].map(m => ({ m, transparent: m.transparent, opacity: m.opacity }));
+        try {
+            await renderer.compileAsync(bike, camera, scene);
+            materials.forEach(m => { m.transparent = true; });
+            await renderer.compileAsync(bike, camera, scene);
+            bikeReveal.materials.forEach(({ m, transparent }) => { m.transparent = transparent; });
+        } catch (e) { /* compileAsync is only an optimisation */ }
+        const textures = new Set();
+        materials.forEach(m => Object.values(m).forEach(v => v?.isTexture && textures.add(v)));
+        const queue = [...textures];
+        while (queue.length) {
+            queue.splice(0, 4).forEach(t => renderer.initTexture(t));
+            await new Promise(requestAnimationFrame);
+        }
+
+        scene.add(bike);
+        bikeReveal.bike = bike;
+        bikeReveal.ready = true;
+        if (bikeReveal.pending) revealBike();
+    }, undefined, (err) => console.error("Failed to load bike.glb", err));
+}
+
+// Fade the bike in while it rolls forward into its spot. Waits for the welcome popup to close
+// (like the poster logo) so the entrance isn't hidden behind it.
+function revealBike() {
+    if (!bikeReveal.ready) { bikeReveal.pending = true; return; }
+    const { bike, materials } = bikeReveal;
+    if (bike.visible) return;
+    bikeReveal.pending = false;
+    bike.visible = true;
+    intersectObjects.push(bike);
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    const fade = { v: 0 };
+    const apply = () => materials.forEach(({ m, opacity }) => { m.opacity = opacity * fade.v; });
+    materials.forEach(({ m }) => { m.transparent = true; });
+    apply();
+    gsap.to(fade, {
+        v: 1, duration: 0.9, ease: 'power1.out', onUpdate: apply,
+        onComplete: () => materials.forEach(({ m, transparent, opacity }) => { m.transparent = transparent; m.opacity = opacity; })
+    });
+    gsap.from(bike.position, { x: BIKE.position.x - BIKE.slideFrom, duration: 1.4, ease: 'power3.out' });
+}
+
 loader.load(
     "/portfolio_room.glb",
     function (glb) {
@@ -385,28 +515,12 @@ loader.load(
             }
         });
 
-        // Give each interactive object its own materials so glow doesn't leak onto shared ones
-        intersectObjects.forEach(group => {
-            const glowMaterials = [];
-            group.traverse(mesh => {
-                if (!mesh.isMesh) return;
-                const clone = (m) => {
-                    const c = m.clone();
-                    if (c.emissive) {
-                        c.userData.baseEmissive = c.emissive.clone();
-                        c.userData.baseEmissiveIntensity = c.emissiveIntensity;
-                        glowMaterials.push(c);
-                    }
-                    return c;
-                };
-                mesh.material = Array.isArray(mesh.material) ? mesh.material.map(clone) : clone(mesh.material);
-            });
-            group.userData.glowMaterials = glowMaterials;
-        });
+        intersectObjects.forEach(prepareGlow);
 
         scene.add(glb.scene);
         addPosterLogo(glb.scene);
         setupLights();
+        loadBike();
         setProgress(100);
         loading.classList.add('hidden');
         if (window.startLogoAnimation) window.startLogoAnimation();
@@ -549,6 +663,16 @@ function jumpObject(object) {
         .to(object.position, { y, duration: 0.3, ease: "bounce.out" });
 }
 
+// Lift the front wheel, hold it, then drop back down with a bounce
+function wheelie(bike) {
+    const rot = bike.userData.pivot.rotation;
+    if (gsap.isTweening(rot)) return;
+    gsap.timeline()
+        .to(rot, { x: -BIKE.wheelieAngle, duration: 0.35, ease: "power2.out" })
+        .to(rot, { x: -BIKE.wheelieAngle * 0.85, duration: 0.4, ease: "sine.inOut" })
+        .to(rot, { x: 0, duration: 0.6, ease: "bounce.out" });
+}
+
 function spinObject(object) {
     if (gsap.isTweening(object.rotation)) return;
     gsap.to(object.rotation, {
@@ -618,10 +742,10 @@ const FLOAT_LINES = {
     Mug: "if you clicked this I probably already had coffee",
     Chair: "thats my spot.",
     Backpack: "Couldn't think of a bag joke",
-    Can1: "Fuel for late-night debugging.",
-    Can2: "Fuel for late-night debugging.",
-    Can3: "Fuel for late-night debugging.",
-    Cactus: "The only plant I haven't killed.",
+    Can1: "Hairspray: Don't talk to me right now, I'm feeling super stiff.",
+    Can2: "Whipped Cream: You need to lighten up—I’m always ready to top things off!",
+    Can3: "Air Freshener: Honestly, you both stink at telling jokes.",
+    Cactus: "What type of plant sneaks up on you? An am-bush.",
     "Rubix Cube": "Still faster at CSS than solving this.",
     Pokeball: "Gotta commit 'em all.",
 };
@@ -633,7 +757,8 @@ function handleObjectClick(hit) {
     if (name === "Portfolio") return openPortfolio();
     if (name === "Github") return window.open('https://github.com/jordan-hess', '_blank', 'noopener');
 
-    if (SPINNERS.has(name)) spinObject(hit);
+    if (name === "Bike") wheelie(hit);
+    else if (SPINNERS.has(name)) spinObject(hit);
     else jumpObject(hit);
 
     if (name === "Skateboard") openPopup(hobbiesPopup);
