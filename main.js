@@ -435,6 +435,43 @@ function revealBike() {
     gsap.from(bike.position, { x: BIKE.position.x - BIKE.slideFrom, duration: 1.4, ease: 'power3.out' });
 }
 
+// Rottweiler: on the floor in front of the drawer cabinet, under the green book that sits on top of it.
+// The drawer fronts face +x at x ≈ -2.92, the book is centred at z ≈ 1.39, and the floor is at y ≈ 1.34.
+const DOG = {
+    url: "/low-poly_rottweiler_dog.glb",
+    length: 1.8,                                  // nose-to-tail size in room units
+    position: new THREE.Vector3(-2.25, 1.34, 1.39), // x (just out from the drawers), floor height, z (under the book)
+    rotationY: 0.35,                              // model faces +z; turn the head slightly toward the camera
+};
+
+function loadDog() {
+    loader.load(DOG.url, (dogGlb) => {
+        const model = dogGlb.scene;
+
+        // Size it by its longest horizontal side
+        const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
+        model.scale.setScalar(DOG.length / Math.max(size.x, size.z));
+
+        // Centre it on x/z and put its paws at y = 0, so the wrapper's position is its floor contact point
+        const box = new THREE.Box3().setFromObject(model);
+        const center = box.getCenter(new THREE.Vector3());
+        model.position.sub(new THREE.Vector3(center.x, box.min.y, center.z));
+
+        model.traverse(child => {
+            if (!child.isMesh) return;
+            child.castShadow = true;
+            child.receiveShadow = true;
+        });
+
+        const dog = new THREE.Group();
+        dog.name = "Rottweiler";
+        dog.add(model);
+        dog.position.copy(DOG.position);
+        dog.rotation.y = DOG.rotationY;
+        scene.add(dog);
+    }, undefined, (err) => console.error(`Failed to load ${DOG.url}`, err));
+}
+
 loader.load(
     "/portfolio_room.glb",
     function (glb) {
@@ -521,6 +558,7 @@ loader.load(
         addPosterLogo(glb.scene);
         setupLights();
         loadBike();
+        loadDog();
         setProgress(100);
         loading.classList.add('hidden');
         if (window.startLogoAnimation) window.startLogoAnimation();
