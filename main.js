@@ -682,10 +682,16 @@ function idealDistance(aspect) {
     return BASE_DISTANCE * Math.pow(1.3 / aspect, 0.5);
 }
 
+// The room sits inside a closed backdrop box (Plane003, walls at x/z = ±34.2). At the
+// far-left/right rotation limits the camera points straight along an axis, so any
+// distance past the nearest wall puts it outside the box, staring at the back of a wall.
+const BACKDROP_HALF_SIZE = 34.2;
+const MAX_DISTANCE = BACKDROP_HALF_SIZE - Math.max(Math.abs(controls.target.x), Math.abs(controls.target.z)) - 0.5;
+
 function frameCamera() {
-    const dist = idealDistance(sizes.width / sizes.height);
+    const dist = Math.min(idealDistance(sizes.width / sizes.height), MAX_DISTANCE);
     controls.minDistance = Math.min(10, dist * 0.6);
-    controls.maxDistance = Math.max(30, dist * 1.4);
+    controls.maxDistance = Math.min(MAX_DISTANCE, Math.max(30, dist * 1.4));
     const dir = camera.position.clone().sub(controls.target).normalize();
     camera.position.copy(controls.target).addScaledVector(dir, dist);
     controls.update();
