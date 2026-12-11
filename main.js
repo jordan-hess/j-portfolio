@@ -14,12 +14,13 @@ const welcome = $('welcome');
 const hobbiesPopup = $('hobbies-popup');
 const matPopup = $('mat-popup');
 const storyPopup = $('story-popup');
+const projectPopup = $('project-popup');
 const quickNav = $('quick-nav');
 const floatText = $('float-text');
 const floatTextContent = $('float-text-content');
 let floatTextTimeout = null;
 
-const allPopups = [welcome, popup, hobbiesPopup, matPopup, storyPopup];
+const allPopups = [welcome, popup, hobbiesPopup, matPopup, storyPopup, projectPopup];
 const isOpen = (p) => !p.classList.contains('hidden');
 const anyPopupOpen = () => allPopups.some(isOpen);
 
@@ -94,6 +95,20 @@ $('story-yes').addEventListener('click', () => {
     closeAllPopups();
 });
 $('story-no').addEventListener('click', () => closeAllPopups());
+
+// A whiteboard poster's project card: a copy of that project's card from the Projects section
+function openProjectCard(title) {
+    const card = [...popup.querySelectorAll('#projects .project-card')]
+        .find(c => c.querySelector('h3')?.textContent.trim() === title);
+    if (!card) return openPortfolio('projects');
+    const copy = card.cloneNode(true);
+    copy.querySelector('h3').id = 'project-popup-title';
+    copy.querySelectorAll('img').forEach(img => img.removeAttribute('loading'));
+    $('project-popup-card').replaceChildren(copy);
+    openPopup(projectPopup);
+    projectPopup.querySelector('.pinned-body').scrollTop = 0;
+}
+$('project-popup-all').addEventListener('click', () => openPortfolio('projects'));
 
 // Section tabs inside the monitor, with the current section highlighted
 const monitorContent = popup.querySelector('.monitor-content');
@@ -307,9 +322,12 @@ function setProgress(pct) {
 }
 
 // Give an interactive object its own materials so glow doesn't leak onto shared ones
+// (Nested interactive objects, like the posters on the whiteboard, keep their own glow.)
 function prepareGlow(group) {
     const glowMaterials = [];
-    group.traverse(mesh => {
+    const visit = (mesh) => {
+        if (mesh !== group && mesh.userData.interactive) return;
+        mesh.children.forEach(visit);
         if (!mesh.isMesh) return;
         const clone = (m) => {
             const c = m.clone();
@@ -321,7 +339,8 @@ function prepareGlow(group) {
             return c;
         };
         mesh.material = Array.isArray(mesh.material) ? mesh.material.map(clone) : clone(mesh.material);
-    });
+    };
+    visit(group);
     group.userData.glowMaterials = glowMaterials;
 }
 
@@ -472,6 +491,296 @@ function loadDog() {
     }, undefined, (err) => console.error(`Failed to load ${DOG.url}`, err));
 }
 
+// Whiteboard: on the side (-x) wall, where the logo poster used to hang.
+// The wall face is at x ≈ -4.38 and the wall ends at z ≈ 3.46; the desk hutch stops at z ≈ 0.19
+// and the leaning skateboard reaches up to y ≈ 3.70, so the board sits between the hutch and the
+// wall's end, above the skateboard.
+const WHITEBOARD = {
+    url: "/whiteboard.glb",
+    width: 3.2,                                    // board width in room units
+    position: new THREE.Vector3(-4.37, 3.85, 1.7), // x (against the wall), bottom edge (above the skateboard), z (centre: clear of the wall's end, up to the hutch)
+    rotationY: -Math.PI / 2,                       // the board faces -z; turn it to face +x, into the room
+};
+
+// Project posters pinned to the whiteboard as a mind map around a "PROJECTS" bubble.
+// x / y place each poster's centre on the board, as a fraction of the board's half-width /
+// half-height from its centre (+x right, +y up, as seen from the room). tilt is in degrees.
+const BOARD_POSTER = {
+    url: "/poster_basic__low_poly.glb",
+    height: 0.42,   // poster height as a fraction of the board's height
+};
+const BOARD_PROJECTS = [
+    { title: "opsHUB",              image: "/opshub.webp",            tech: "Next.js · TypeScript · PostgreSQL", x: -0.76, y:  0.42, tilt:  3 },
+    { title: "Financial Tracker",   image: "/financial-tracker.webp", tech: "Next.js · Supabase · Claude",       x:  0.76, y:  0.42, tilt: -2.5 },
+    { title: "Tattoo Booking Site", image: "/tattoo-den.webp",        tech: "HTML · CSS · JavaScript",           x: -0.40, y: -0.44, tilt: -2 },
+    { title: "Calculator",          image: "/calculator.webp",        tech: "JavaScript · HTML · CSS",           x:  0.40, y: -0.44, tilt:  2.5 },
+];
+const BOARD_BUBBLE = { x: 0, y: 0.04, rx: 0.115, ry: 0.2 }; // also fractions of the half-width / half-height
+
+const BOARD_FONTS = {
+    title: '"Bowlby One SC", "Arial Black", sans-serif',
+    body: '"Jersey 15", "Courier New", monospace',
+    script: '"Birthstone", cursive',
+};
+
+function loadImage(url) {
+    return new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => { console.error(`Failed to load ${url}`); resolve(null); };
+        img.src = url;
+    });
+}
+
+async function loadBoardFonts() {
+    try {
+        await Promise.all([
+            document.fonts.load(`64px ${BOARD_FONTS.title}`),
+            document.fonts.load(`40px ${BOARD_FONTS.body}`),
+            document.fonts.load(`40px ${BOARD_FONTS.script}`),
+        ]);
+    } catch { /* draw with fallbacks */ }
+}
+
+function makeCanvasTexture(canvas) {
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    return texture;
+}
+
+// Draw `text` at the largest size up to maxSize that fits in maxWidth
+function fitText(ctx, text, font, maxSize, maxWidth) {
+    ctx.font = `${maxSize}px ${font}`;
+    const size = Math.min(maxSize, maxSize * maxWidth / ctx.measureText(text).width);
+    ctx.font = `${size}px ${font}`;
+    return size;
+}
+
+// A project's poster artwork: the original paper texture, the screenshot, the title and stack.
+// The paper's UVs run sideways in the model (u goes down the poster, v goes across it), so
+// the canvas is the transpose of the poster as seen: draw upright, through a swapped-axes transform.
+function drawProjectPoster(project, screenshot, paper) {
+    const VW = 768, VH = 1024;  // the poster as seen: portrait, matching the paper's 2.36 x 3.17 shape
+    const canvas = document.createElement('canvas');
+    canvas.width = VH;
+    canvas.height = VW;
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(0, 1, 1, 0, 0, 0); // (x, y) -> (y, x)
+
+    ctx.fillStyle = '#efece2';
+    ctx.fillRect(0, 0, VW, VH);
+    if (paper) {
+        ctx.globalAlpha = 0.45; // keep a hint of the worn paper, but brighter so the screenshot reads
+        ctx.drawImage(paper, 0, 0, VW, VH);
+        ctx.globalAlpha = 1;
+    }
+
+    // Screenshot, fitted inside a box below the tape
+    const box = { x: 56, y: 110, w: VW - 112, h: 520 };
+    if (screenshot) {
+        const k = Math.min(box.w / screenshot.width, box.h / screenshot.height);
+        const w = screenshot.width * k, h = screenshot.height * k;
+        const x = box.x + (box.w - w) / 2, y = box.y + (box.h - h) / 2;
+        ctx.save();
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.35)';
+        ctx.shadowBlur = 18;
+        ctx.shadowOffsetY = 6;
+        ctx.fillStyle = '#171717';
+        ctx.fillRect(x - 6, y - 6, w + 12, h + 12);
+        ctx.restore();
+        ctx.drawImage(screenshot, x, y, w, h);
+    }
+
+    // Title, red underline, stack
+    ctx.fillStyle = '#171717';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    fitText(ctx, project.title.toUpperCase(), BOARD_FONTS.title, 76, VW - 110);
+    ctx.fillText(project.title.toUpperCase(), VW / 2, 760);
+    ctx.fillStyle = '#F43535';
+    ctx.fillRect(VW / 2 - 90, 790, 180, 10);
+    ctx.fillStyle = '#4b5163';
+    fitText(ctx, project.tech, BOARD_FONTS.body, 72, VW - 90);
+    ctx.fillText(project.tech, VW / 2, 880);
+
+    const texture = makeCanvasTexture(canvas);
+    texture.flipY = false; // glTF UV convention, like the texture it replaces
+    return texture;
+}
+
+// The marker drawing behind the posters: a "PROJECTS" bubble with a line out to each poster.
+// size is the board's writing surface (room units); the canvas maps onto it 1:1.
+function drawMindMap(size, posterCentres) {
+    const k = 2048 / size.x; // pixels per room unit
+    const canvas = document.createElement('canvas');
+    canvas.width = 2048;
+    canvas.height = Math.round(size.y * k);
+    const ctx = canvas.getContext('2d');
+    const toPx = (x, y) => [(x + size.x / 2) * k, (size.y / 2 - y) * k];
+
+    const bx = BOARD_BUBBLE.x * size.x / 2, by = BOARD_BUBBLE.y * size.y / 2;
+    const rx = BOARD_BUBBLE.rx * size.x / 2 * k, ry = BOARD_BUBBLE.ry * size.y / 2 * k;
+    const [cx, cy] = toPx(bx, by);
+
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    // Branches: gently curved marker strokes from the bubble's edge to under each poster
+    ctx.strokeStyle = 'rgba(23, 23, 23, 0.85)';
+    ctx.lineWidth = 0.011 * k;
+    posterCentres.forEach(({ x, y }, i) => {
+        const [px, py] = toPx(x, y);
+        const angle = Math.atan2(py - cy, px - cx);
+        const sx = cx + Math.cos(angle) * rx * 1.04, sy = cy + Math.sin(angle) * ry * 1.04;
+        const mx = (sx + px) / 2, my = (sy + py) / 2;
+        const bend = (i % 2 ? -1 : 1) * 0.08 * Math.hypot(px - sx, py - sy);
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.quadraticCurveTo(mx - Math.sin(angle) * bend, my + Math.cos(angle) * bend, px, py);
+        ctx.stroke();
+    });
+
+    // Bubble: two loose red passes, like it was drawn by hand
+    ctx.strokeStyle = 'rgba(244, 53, 53, 0.9)';
+    ctx.lineWidth = 0.013 * k;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rx, ry, -0.03, 0.1, Math.PI * 2 - 0.05);
+    ctx.stroke();
+    ctx.lineWidth = 0.008 * k;
+    ctx.beginPath();
+    ctx.ellipse(cx + 0.006 * k, cy - 0.004 * k, rx * 1.03, ry * 0.97, 0.04, Math.PI * 1.1, Math.PI * 2.9);
+    ctx.stroke();
+
+    ctx.fillStyle = '#171717';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    fitText(ctx, 'PROJECTS', BOARD_FONTS.title, 0.11 * k, rx * 1.6);
+    ctx.fillText('PROJECTS', cx, cy - ry * 0.12);
+    ctx.fillStyle = '#4b5163';
+    fitText(ctx, 'click to explore', BOARD_FONTS.script, 0.075 * k, rx * 1.5);
+    ctx.fillText('click to explore', cx, cy + ry * 0.45);
+
+    return makeCanvasTexture(canvas);
+}
+
+// One poster model per project, with its paper re-textured
+function makeProjectPoster(posterScene, project, screenshot, height) {
+    const model = posterScene.clone(true);
+    model.traverse(child => {
+        if (!child.isMesh) return;
+        child.castShadow = true;
+        child.receiveShadow = true;
+        if (child.material.map) { // the paper (the tape has no texture)
+            const paper = child.material.map.image;
+            child.material = child.material.clone();
+            child.material.map = drawProjectPoster(project, screenshot, paper);
+        }
+    });
+
+    // Scale to height, centre it, and sit its back flush at z = 0 (it faces +z)
+    const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
+    model.scale.setScalar(height / size.y);
+    const box = new THREE.Box3().setFromObject(model);
+    const center = box.getCenter(new THREE.Vector3());
+    model.position.sub(new THREE.Vector3(center.x, center.y, box.min.z));
+
+    const poster = new THREE.Group();
+    poster.name = `Poster: ${project.title}`;
+    poster.add(model);
+    return poster;
+}
+
+async function loadWhiteboard() {
+    let boardGltf, posterGltf, screenshots;
+    try {
+        [boardGltf, posterGltf, screenshots] = await Promise.all([
+            loader.loadAsync(WHITEBOARD.url),
+            loader.loadAsync(BOARD_POSTER.url).catch(err => { console.error(`Failed to load ${BOARD_POSTER.url}`, err); return null; }),
+            Promise.all(BOARD_PROJECTS.map(p => loadImage(p.image))),
+            loadBoardFonts(),
+        ]);
+    } catch (err) {
+        console.error(`Failed to load ${WHITEBOARD.url}`, err);
+        return;
+    }
+
+    const model = boardGltf.scene;
+    const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
+    model.scale.setScalar(WHITEBOARD.width / size.x);
+
+    // Put the wrapper's origin at the bottom-centre of the board's back face, so it sits flush on the wall
+    const box = new THREE.Box3().setFromObject(model);
+    const center = box.getCenter(new THREE.Vector3());
+    model.position.sub(new THREE.Vector3(center.x, box.min.y, box.max.z));
+
+    model.traverse(child => {
+        if (!child.isMesh) return;
+        child.castShadow = true;
+        child.receiveShadow = true;
+    });
+
+    const board = new THREE.Group();
+    board.name = "Whiteboard";
+    board.add(model);
+    board.updateMatrixWorld(true);
+
+    // The writing surface, in the board's own space (without the marker tray)
+    const surfaceMesh = model.getObjectByName("WhiteBoard_low__0") ?? model;
+    const surfaceBox = new THREE.Box3().setFromObject(surfaceMesh);
+    const surface = surfaceBox.getSize(new THREE.Vector3());
+
+    // Everything pinned to the board goes in `face`: origin at the surface centre, +z out of
+    // the board (the board faces -z in its own space), +x right as seen from the room
+    const face = new THREE.Group();
+    face.position.set(
+        (surfaceBox.min.x + surfaceBox.max.x) / 2,
+        (surfaceBox.min.y + surfaceBox.max.y) / 2,
+        surfaceBox.min.z
+    );
+    face.rotation.y = Math.PI;
+    board.add(face);
+
+    const posterCentres = BOARD_PROJECTS.map(p => ({ x: p.x * surface.x / 2, y: p.y * surface.y / 2 }));
+
+    const drawing = new THREE.Mesh(
+        new THREE.PlaneGeometry(surface.x, surface.y),
+        new THREE.MeshStandardMaterial({
+            map: drawMindMap(surface, posterCentres),
+            transparent: true,
+            roughness: 0.6,
+            polygonOffset: true,
+            polygonOffsetFactor: -2,
+        })
+    );
+    drawing.position.z = 0.002;
+    drawing.receiveShadow = true;
+    face.add(drawing);
+
+    if (posterGltf) {
+        BOARD_PROJECTS.forEach((project, i) => {
+            const poster = makeProjectPoster(posterGltf.scene, project, screenshots[i], BOARD_POSTER.height * surface.y);
+            poster.position.set(posterCentres[i].x, posterCentres[i].y, 0.006);
+            poster.rotation.z = THREE.MathUtils.degToRad(project.tilt);
+            // Its own clickable object (found before the board when a click hits it): opens its project card
+            poster.userData.interactive = true;
+            poster.userData.project = project;
+            prepareGlow(poster);
+            face.add(poster);
+        });
+    }
+
+    board.position.copy(WHITEBOARD.position);
+    board.rotation.y = WHITEBOARD.rotationY;
+
+    // Clicking the board anywhere but a poster opens the portfolio at the Projects section
+    board.userData.interactive = true;
+    prepareGlow(board);
+    intersectObjects.push(board);
+
+    scene.add(board);
+}
+
 loader.load(
     "/portfolio_room.glb",
     function (glb) {
@@ -559,6 +868,7 @@ loader.load(
         setupLights();
         loadBike();
         loadDog();
+        loadWhiteboard();
         setProgress(100);
         loading.classList.add('hidden');
         if (window.startLogoAnimation) window.startLogoAnimation();
@@ -583,9 +893,17 @@ loader.load(
 
 // ---------- Wall poster: blank until the welcome closes, then the intro logo ----------
 // The model's "HELLO, WORLD." is 3D text geometry, so it's hidden as soon as the
-// room loads. A canvas-textured panel sits over the poster's front face (the face
-// pointing toward +x) and appears when revealPosterLogo() runs.
+// room loads. A canvas-textured panel sits over the poster's front face and appears
+// when revealPosterLogo() runs. The poster is moved from the side wall to LOGO_POSTER.
 const posterSwap = { panel: null, pending: false };
+
+// Where the poster hangs: on the window (-z) wall, just left of the window and level with it.
+// The wall face is at z ≈ -4.38, the desk ends at x ≈ -2.05 and the window spans
+// x 0.04 .. 2.23, y 3.53 .. 5.96 (the poster is about 1.63 wide and 1.73 tall).
+const LOGO_POSTER = {
+    position: new THREE.Vector3(-1.0, 3.88, -4.37), // bottom-centre of its back, against the wall
+    rotationY: -Math.PI / 2,                        // the model's poster faces +x; turn it to face +z, into the room
+};
 
 async function addPosterLogo(root) {
     const oldText = root.getObjectByName('Text001') || root.getObjectByName('Text.001');
@@ -593,9 +911,19 @@ async function addPosterLogo(root) {
 
     const poster = root.getObjectByName('Poster');
     if (!poster) return;
-    const box = new THREE.Box3().setFromObject(poster);
+    root.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(poster); // as modelled: on the side wall, facing +x
+    const center = box.getCenter(new THREE.Vector3());
     const width = (box.max.z - box.min.z) * 0.94;
     const height = (box.max.y - box.min.y) * 0.94;
+
+    // Hang the poster (and the logo panel) on a mount whose origin is the bottom-centre of its back,
+    // then move the mount to its new spot
+    const mount = new THREE.Group();
+    mount.name = "Logo poster";
+    mount.position.set(box.min.x, box.min.y, center.z);
+    scene.add(mount);
+    mount.attach(poster);
 
     const canvas = document.createElement('canvas');
     canvas.width = 1024;
@@ -608,11 +936,14 @@ async function addPosterLogo(root) {
         new THREE.PlaneGeometry(width, height),
         new THREE.MeshStandardMaterial({ map: texture, transparent: true, roughness: 1 })
     );
-    panel.rotation.y = Math.PI / 2; // face +x, toward the camera
-    panel.position.set(box.max.x + 0.004, (box.min.y + box.max.y) / 2, (box.min.z + box.max.z) / 2);
+    panel.rotation.y = Math.PI / 2; // face the poster's front (+x on the mount)
+    panel.position.set(box.max.x - box.min.x + 0.004, (box.max.y - box.min.y) / 2, 0);
     panel.receiveShadow = true;
     panel.visible = false;
-    scene.add(panel);
+    mount.add(panel);
+
+    mount.position.copy(LOGO_POSTER.position);
+    mount.rotation.y = LOGO_POSTER.rotationY;
     posterSwap.panel = panel;
     if (posterSwap.pending) revealPosterLogo();
 
@@ -799,6 +1130,8 @@ function handleObjectClick(hit) {
     const name = hit.name;
 
     if (name === "Portfolio") return openPortfolio();
+    if (hit.userData.project) return openProjectCard(hit.userData.project.title);
+    if (name === "Whiteboard") return openPortfolio("projects");
     if (name === "Github") return window.open('https://github.com/jordan-hess', '_blank', 'noopener');
 
     if (name === "Bike") wheelie(hit);

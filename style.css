@@ -355,6 +355,7 @@ button, a { font: inherit; }
 }
 .swatch-red   { background: var(--red); }
 .swatch-green { background: var(--green); }
+.swatch-white { background: #ffffff; }
 
 .poster-hint {
     color: #5d5a4e;
@@ -679,6 +680,105 @@ button, a { font: inherit; }
     color: var(--red);
     margin-left: 2px;
 }
+
+/* ==========================================================================
+   Project card: a poster taken down off the whiteboard
+   ========================================================================== */
+.pinned {
+    width: min(560px, 100%);
+    min-width: 0; /* don't let the screenshot's natural width stretch it past the screen */
+    background: var(--cream);
+    color: var(--ink);
+    rotate: 1deg;
+    box-shadow: 0 1px 0 #d8d3bd, 0 24px 48px rgba(0, 0, 0, 0.35);
+}
+
+/* Tape on both top corners, like the posters on the board */
+.pinned::before,
+.pinned::after {
+    content: "";
+    position: absolute;
+    top: -10px;
+    width: 92px;
+    height: 26px;
+    background: rgba(196, 178, 120, 0.7);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+}
+.pinned::before { left: -18px; rotate: -38deg; }
+.pinned::after  { right: -18px; rotate: 38deg; }
+
+.pinned .popup-close { top: 14px; right: 14px; }
+
+/* Scrolls inside the paper, so the tape can hang over its edges */
+.pinned-body {
+    max-height: calc(100dvh - 40px);
+    overflow-y: auto;
+    padding: 58px 32px 26px;
+}
+
+/* The Projects-section card, restyled for paper */
+.pinned .project-card,
+.pinned .project-card:hover {
+    flex-direction: column;
+    background: none;
+    border: none;
+}
+
+.pinned .project-image {
+    height: auto;
+    min-height: 0;
+    flex: none;
+    border: 4px solid var(--ink);
+    background: var(--ink);
+    box-shadow: 0 8px 18px rgba(0, 0, 0, 0.25);
+}
+
+.pinned .project-image img {
+    height: auto;
+    max-height: 46dvh;
+    object-fit: contain;
+}
+
+.pinned .project-details { padding: 22px 0 0; gap: 12px; }
+
+.pinned .project-details h3 {
+    font-family: var(--font-display);
+    font-size: clamp(1.6rem, 5vw, 2.1rem);
+    font-weight: normal;
+    line-height: 1;
+    letter-spacing: -0.5px;
+}
+.pinned .project-details h3::after {
+    content: "";
+    display: block;
+    width: 72px;
+    height: 5px;
+    margin-top: 10px;
+    background: var(--red);
+}
+
+.pinned .project-details p { color: var(--ink); opacity: 0.85; font-size: 1.2rem; }
+
+.pinned .chips-sm li { color: var(--ink); border-color: rgba(23, 23, 23, 0.35); }
+
+.pinned .btn-ghost { color: var(--ink); border-color: rgba(23, 23, 23, 0.35); }
+.pinned .btn-ghost:hover { border-color: var(--ink); }
+
+.pinned-all {
+    display: block;
+    margin: 22px 0 0 auto;
+    padding: 0;
+    border: none;
+    background: none;
+    cursor: pointer;
+    font: inherit;
+    font-size: 1.05rem;
+    color: var(--slate-deep);
+    text-decoration: underline;
+    text-decoration-color: var(--red);
+    text-underline-offset: 4px;
+}
+.pinned-all:hover { color: var(--ink); }
 
 /* ==========================================================================
    Hobbies: the skateboard deck covered in stickers
