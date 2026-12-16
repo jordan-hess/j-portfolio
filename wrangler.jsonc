@@ -4,5 +4,10 @@
   "compatibility_date": "2026-12-01",
   "assets": {
     "directory": "./dist"
-  }
+  },
+  // Attach both addresses as custom domains on every deploy (Cloudflare creates the DNS records)
+  "routes": [
+    { "pattern": "jordanhess.co.za", "custom_domain": true },
+    { "pattern": "www.jordanhess.co.za", "custom_domain": true }
+  ]
 }
