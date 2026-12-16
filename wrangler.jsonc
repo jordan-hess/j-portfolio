@@ -1,0 +1,8 @@
+// Cloudflare deployment config: serves the Vite build output (dist/) as static assets.
+{
+  "name": "j-portfolio",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist"
+  }
+}
