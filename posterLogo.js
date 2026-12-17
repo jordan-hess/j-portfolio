@@ -8,7 +8,7 @@
 
 const NAME = { left: 35, top: 15, size: 72, lineHeight: 0.8, tracking: -3,
                font: '"Bowlby One SC", "Arial Black", sans-serif', lines: ['JORDAN', '___Hess'] };
-const ASPIRING = { left: 100, top: 120 - 5, size: 48, font: '"Birthstone", cursive', text: 'Aspiring' };
+const ASPIRING = { left: 100, top: 120 - 5, size: 48, font: '"Birthstone", cursive', text: 'Frontend' };
 const DEV = { right: 25, top: 80, size: 25, tracking: 2, pad: 10, rotate: -18,
               font: '"Bitcount Prop Double", monospace', text: 'DEVELOPER' };
 const BOX_W = 450;
@@ -31,7 +31,7 @@ export function drawPosterLogo(canvas, colors = {}) {
     ctx.save();
 
     // Visible extents of the intro logo, in its own units (name starts at x=35,
-    // stamp ends near x=430; top of name to bottom of "Aspiring" ~ 15..185)
+    // stamp ends near x=430; top of name to bottom of "Frontend" ~ 15..185)
     const contentLeft = 30, contentRight = 432, contentTop = 12, contentBottom = 182;
     const k = Math.min((W * 0.96) / (contentRight - contentLeft), (H * 0.9) / (contentBottom - contentTop));
     ctx.translate(
@@ -50,7 +50,7 @@ export function drawPosterLogo(canvas, colors = {}) {
         ctx.fillText(line, NAME.left, baselineIn(ctx, NAME.top + i * lh, lh));
     });
 
-    // Aspiring (line-height: normal, so the line box is the font's own height)
+    // "Frontend" (line-height: normal, so the line box is the font's own height)
     ctx.font = `${ASPIRING.size}px ${ASPIRING.font}`;
     ctx.letterSpacing = '0px';
     ctx.fillStyle = script;
