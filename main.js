@@ -316,7 +316,9 @@ function pulseKeyObjects() {
 }
 
 // ---------- Load model ----------
+let shownProgress = 0;
 function setProgress(pct) {
+    pct = shownProgress = Math.max(shownProgress, pct); // never move backwards when a file's real size arrives
     progressBar.style.width = `${pct}%`;
     progressLabel.textContent = `${Math.round(pct)}%`;
 }
@@ -360,76 +362,77 @@ const BIKE = {
 };
 const bikeReveal = { bike: null, materials: [], ready: false, pending: false };
 
-// Called once the room has loaded, so the bike's download doesn't slow down the room's
-function loadBike() {
-    loader.load(BIKE.url, async (bikeGlb) => {
-        const model = bikeGlb.scene;
+// Prepares the bike while the loading screen is up. Its download starts with the room's (see startDownloads).
+async function loadBike(download) {
+    const bikeGlb = await download;
+    if (!bikeGlb) return;
+    const model = bikeGlb.scene;
 
-        // The export ships with a rear paddock stand: drop it so it doesn't skew the sizing or lift off during a wheelie
-        model.children.filter(c => c.name.toLowerCase().startsWith("bikestand")).forEach(c => model.remove(c));
+    // The export ships with a rear paddock stand: drop it so it doesn't skew the sizing or lift off during a wheelie
+    model.children.filter(c => c.name.toLowerCase().startsWith("bikestand")).forEach(c => model.remove(c));
 
-        // Blender export points the nose down +X; turn it to +Z, which the pivot/wheelie code below expects
-        model.rotation.y = -Math.PI / 2;
-        model.updateMatrixWorld(true);
+    // Blender export points the nose down +X; turn it to +Z, which the pivot/wheelie code below expects
+    model.rotation.y = -Math.PI / 2;
+    model.updateMatrixWorld(true);
 
-        // Size it by its longest horizontal side
-        const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
-        model.scale.setScalar(BIKE.length / Math.max(size.x, size.z));
+    // Size it by its longest horizontal side
+    const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
+    model.scale.setScalar(BIKE.length / Math.max(size.x, size.z));
 
-        // Centre it on x/z and put its wheels at y = 0, so the wrapper's position is its floor contact point
-        const box = new THREE.Box3().setFromObject(model);
-        const center = box.getCenter(new THREE.Vector3());
-        model.position.sub(new THREE.Vector3(center.x, box.min.y, center.z));
+    // Centre it on x/z and put its wheels at y = 0, so the wrapper's position is its floor contact point
+    const box = new THREE.Box3().setFromObject(model);
+    const center = box.getCenter(new THREE.Vector3());
+    model.position.sub(new THREE.Vector3(center.x, box.min.y, center.z));
 
-        model.traverse(child => {
-            if (!child.isMesh) return;
-            child.castShadow = true;
-            child.receiveShadow = true;
-        });
+    model.traverse(child => {
+        if (!child.isMesh) return;
+        child.castShadow = true;
+        child.receiveShadow = true;
+    });
 
-        // Pivot at the rear axle (the model's -z end; the front wheel is at +z) so a wheelie
-        // rotates the bike around its back wheel while the tyre stays on the ground
-        const r = BIKE.wheelRadius * BIKE.length;
-        const pivot = new THREE.Group();
-        pivot.position.set(0, r, -BIKE.length / 2 + r);
-        model.position.sub(pivot.position);
-        pivot.add(model);
+    // Pivot at the rear axle (the model's -z end; the front wheel is at +z) so a wheelie
+    // rotates the bike around its back wheel while the tyre stays on the ground
+    const r = BIKE.wheelRadius * BIKE.length;
+    const pivot = new THREE.Group();
+    pivot.position.set(0, r, -BIKE.length / 2 + r);
+    model.position.sub(pivot.position);
+    pivot.add(model);
 
-        // Wrap it so clicks act on a single named object (no prepareGlow: the bike doesn't glow on hover)
-        const bike = new THREE.Group();
-        bike.name = "Bike";
-        bike.userData.pivot = pivot;
-        bike.add(pivot);
-        bike.position.copy(BIKE.position);
-        bike.rotation.y = BIKE.rotationY;
-        bike.userData.interactive = true;
-        bike.visible = false;
+    // Wrap it so clicks act on a single named object (no prepareGlow: the bike doesn't glow on hover)
+    const bike = new THREE.Group();
+    bike.name = "Bike";
+    bike.userData.pivot = pivot;
+    bike.add(pivot);
+    bike.position.copy(BIKE.position);
+    bike.rotation.y = BIKE.rotationY;
+    bike.userData.interactive = true;
 
-        // Do the expensive GPU work before it's shown, spread out so it doesn't stall a frame:
-        // compile its shaders in both the opaque and the transparent (fading) variants, then
-        // upload its textures a few per frame.
-        const materials = new Set();
-        bike.traverse(o => o.isMesh && [].concat(o.material).forEach(m => materials.add(m)));
-        bikeReveal.materials = [...materials].map(m => ({ m, transparent: m.transparent, opacity: m.opacity }));
-        try {
-            await renderer.compileAsync(bike, camera, scene);
-            materials.forEach(m => { m.transparent = true; });
-            await renderer.compileAsync(bike, camera, scene);
-            bikeReveal.materials.forEach(({ m, transparent }) => { m.transparent = transparent; });
-        } catch (e) { /* compileAsync is only an optimisation */ }
-        const textures = new Set();
-        materials.forEach(m => Object.values(m).forEach(v => v?.isTexture && textures.add(v)));
-        const queue = [...textures];
-        while (queue.length) {
-            queue.splice(0, 4).forEach(t => renderer.initTexture(t));
-            await new Promise(requestAnimationFrame);
-        }
+    // Do the expensive GPU work before it's shown, spread out so it doesn't stall a frame:
+    // compile its shaders in both the opaque and the transparent (fading) variants, then
+    // upload its textures a few per frame. It stays visible while compiling because
+    // three.js skips hidden objects; it isn't in the scene yet, so nothing is drawn.
+    const materials = new Set();
+    bike.traverse(o => o.isMesh && [].concat(o.material).forEach(m => materials.add(m)));
+    bikeReveal.materials = [...materials].map(m => ({ m, transparent: m.transparent, opacity: m.opacity }));
+    try {
+        await renderer.compileAsync(bike, camera, scene);
+        materials.forEach(m => { m.transparent = true; });
+        await renderer.compileAsync(bike, camera, scene);
+        bikeReveal.materials.forEach(({ m, transparent }) => { m.transparent = transparent; });
+    } catch (e) { /* compileAsync is only an optimisation */ }
+    bike.visible = false; // until the welcome closes (revealBike)
+    const textures = new Set();
+    materials.forEach(m => Object.values(m).forEach(v => v?.isTexture && textures.add(v)));
+    const queue = [...textures];
+    while (queue.length) {
+        queue.splice(0, 4).forEach(t => renderer.initTexture(t));
+        await new Promise(requestAnimationFrame);
+    }
 
-        scene.add(bike);
-        bikeReveal.bike = bike;
-        bikeReveal.ready = true;
-        if (bikeReveal.pending) revealBike();
-    }, undefined, (err) => console.error("Failed to load bike.glb", err));
+    scene.add(bike);
+    bikeReveal.bike = bike;
+    bikeReveal.ready = true;
+    if (bikeReveal.pending) revealBike();
 }
 
 // Fade the bike in while it rolls forward into its spot. Waits for the welcome popup to close
@@ -463,32 +466,32 @@ const DOG = {
     rotationY: 0.35,                              // model faces +z; turn the head slightly toward the camera
 };
 
-function loadDog() {
-    loader.load(DOG.url, (dogGlb) => {
-        const model = dogGlb.scene;
+async function loadDog(download) {
+    const dogGlb = await download;
+    if (!dogGlb) return;
+    const model = dogGlb.scene;
 
-        // Size it by its longest horizontal side
-        const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
-        model.scale.setScalar(DOG.length / Math.max(size.x, size.z));
+    // Size it by its longest horizontal side
+    const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
+    model.scale.setScalar(DOG.length / Math.max(size.x, size.z));
 
-        // Centre it on x/z and put its paws at y = 0, so the wrapper's position is its floor contact point
-        const box = new THREE.Box3().setFromObject(model);
-        const center = box.getCenter(new THREE.Vector3());
-        model.position.sub(new THREE.Vector3(center.x, box.min.y, center.z));
+    // Centre it on x/z and put its paws at y = 0, so the wrapper's position is its floor contact point
+    const box = new THREE.Box3().setFromObject(model);
+    const center = box.getCenter(new THREE.Vector3());
+    model.position.sub(new THREE.Vector3(center.x, box.min.y, center.z));
 
-        model.traverse(child => {
-            if (!child.isMesh) return;
-            child.castShadow = true;
-            child.receiveShadow = true;
-        });
+    model.traverse(child => {
+        if (!child.isMesh) return;
+        child.castShadow = true;
+        child.receiveShadow = true;
+    });
 
-        const dog = new THREE.Group();
-        dog.name = "Rottweiler";
-        dog.add(model);
-        dog.position.copy(DOG.position);
-        dog.rotation.y = DOG.rotationY;
-        scene.add(dog);
-    }, undefined, (err) => console.error(`Failed to load ${DOG.url}`, err));
+    const dog = new THREE.Group();
+    dog.name = "Rottweiler";
+    dog.add(model);
+    dog.position.copy(DOG.position);
+    dog.rotation.y = DOG.rotationY;
+    scene.add(dog);
 }
 
 // Whiteboard: on the side (-x) wall, where the logo poster used to hang.
@@ -691,19 +694,14 @@ function makeProjectPoster(posterScene, project, screenshot, height) {
     return poster;
 }
 
-async function loadWhiteboard() {
-    let boardGltf, posterGltf, screenshots;
-    try {
-        [boardGltf, posterGltf, screenshots] = await Promise.all([
-            loader.loadAsync(WHITEBOARD.url),
-            loader.loadAsync(BOARD_POSTER.url).catch(err => { console.error(`Failed to load ${BOARD_POSTER.url}`, err); return null; }),
-            Promise.all(BOARD_PROJECTS.map(p => loadImage(p.image))),
-            loadBoardFonts(),
-        ]);
-    } catch (err) {
-        console.error(`Failed to load ${WHITEBOARD.url}`, err);
-        return;
-    }
+async function loadWhiteboard(boardDownload, posterDownload) {
+    const [boardGltf, posterGltf, screenshots] = await Promise.all([
+        boardDownload,
+        posterDownload,
+        Promise.all(BOARD_PROJECTS.map(p => loadImage(p.image))),
+        loadBoardFonts(),
+    ]);
+    if (!boardGltf) return;
 
     const model = boardGltf.scene;
     const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
@@ -781,115 +779,163 @@ async function loadWhiteboard() {
     scene.add(board);
 }
 
-loader.load(
-    "/portfolio_room.glb",
-    function (glb) {
-        const meshColors = {
-            "Wall":       0x8892B0,  // light grey wall
-            "Table":      0x8892B0,  // light grey
-            "Mousepad":   0xF43535,  // red
-            "Plane001":   0x171717,  // black top
-            "FloorPlanks":0x8892B0,  // light grey floor
-            "Plane002":   0x171717,  // black floor
-            "Plane003":   0x8892B0,  // back walls
-            "Drawer020":  0x8892B0,
-            "Drawer021":  0x8892B0,
-            "Drawer022":  0x8892B0,
-            "Drawer":     0x6c748b,
-            "BookCactus": 0x6c748b,
-            "Plane028":   0x171717,
-            "Cube070":    0x171717,
-            "Cube070_1":  0x228B22,
-            "Cube060":    0x171717,
-            "Cube060_1":  0x000000,
-            "Cube060_2":  0x171717,
-            "Cube060_3":  0xF43535,
-            "Cube060_4":  0x6c748b,  // books
-            "Cube060_5":  0xF43535,
-            "Cube060_6":  0xFFFFFF,
-            "Cube084_2":  0x000000,
-            "Cube084_1":  0xF43535,
-            "Cube084":    0xFFFFFF,
-            "Cube004":    0xFFFFFF,  // cup
-            "Plane029_1": 0x171717,
-            "Plane029":   0xFFFFFF,  // window
-            "Plane022":   0x171717,
-            "Plane022_1": 0xF43535,
-            "Plane023_1": 0xF43535,
-            "Plane023":   0x171717,
-            "Cube073":    0x171717,
-            "Cube073_1":  0xF43535,
-            "Cube073_2":  0xFFFFFF,  // backpack
-            "Cube048_1":  0x228B22,  // book
-            "Cube048":    0x171717,  // book pages
-            "Cube005_3":  0x171717,
-            "Cube005_1":  0x228B22,  // green rubix
-            "Poster":     0xFFFFFF,
-            "Cube092_1":  0x228B22,  // skateboard
-            "Cube093":    0xFFFFFF,
-            "Cube093_1":  0x171717,
-            "Cube006":    0xFFFFFF,
-            "Cube017_1":  0xFFFFFF,
-        };
-        const hidden = new Set(["Plane030", "Plane030_1", "Plane030_2", "Cube018", "Cube018_1"]);
+// ---------- Loading: download everything, prepare it, then hide the loading screen ----------
+// Every model downloads at once while the loading screen is up, and the screen stays until each one
+// is in the scene with its shaders compiled, so nothing pops in or stutters after it closes.
+const DOWNLOAD_SHARE = 90; // % of the progress bar for downloading; the rest is preparing the scene
+const downloads = new Map(); // url -> { loaded, total } in bytes
 
-        const hsl = {};
-        glb.scene.traverse(child => {
-            if (intersectObjectsNames.includes(child.name)) {
-                child.userData.interactive = true;
-                intersectObjects.push(child);
-            }
-            if (hidden.has(child.name)) child.visible = false;
-            if (!child.isMesh) return;
-            child.castShadow = true;
-            child.receiveShadow = true;
-            if (meshColors[child.name] !== undefined) {
-                child.material = child.material.clone();
-                child.material.color.set(meshColors[child.name]);
-            } else {
-                const mats = Array.isArray(child.material) ? child.material : [child.material];
-                mats.forEach((mat, i) => {
-                    if (!mat.color) return;
-                    mat.color.getHSL(hsl);
-                    if (hsl.h >= 0.65 && hsl.h <= 0.85 && hsl.s > 0.15) {
-                        const newMat = mat.clone();
-                        newMat.color.set(0xF43535);
-                        if (Array.isArray(child.material)) child.material[i] = newMat;
-                        else child.material = newMat;
-                    }
-                });
-            }
-        });
+// Download a model and feed the progress bar. `expectedBytes` stands in for the file's size
+// until the server reports it.
+function download(url, expectedBytes) {
+    downloads.set(url, { loaded: 0, total: expectedBytes });
+    return loader.loadAsync(url, (xhr) => {
+        const d = downloads.get(url);
+        if (xhr.lengthComputable && xhr.total > 0) d.total = xhr.total;
+        d.loaded = Math.min(xhr.loaded, d.total);
+        let loaded = 0, total = 0;
+        downloads.forEach(v => { loaded += v.loaded; total += v.total; });
+        setProgress(DOWNLOAD_SHARE * loaded / total);
+    });
+}
 
-        intersectObjects.forEach(prepareGlow);
+// Like download(), but a failure only leaves that model out instead of stopping the page
+function downloadOptional(url, expectedBytes) {
+    return download(url, expectedBytes).catch(err => {
+        console.error(`Failed to load ${url}`, err);
+        return null;
+    });
+}
 
-        scene.add(glb.scene);
-        addPosterLogo(glb.scene);
-        setupLights();
-        loadBike();
-        loadDog();
-        loadWhiteboard();
-        setProgress(100);
-        loading.classList.add('hidden');
-        if (window.startLogoAnimation) window.startLogoAnimation();
-        else window.showWelcome();
-    },
-    function (xhr) {
-        if (xhr.lengthComputable && xhr.total > 0) {
-            progressBar.parentElement.classList.remove('indeterminate');
-            setProgress((xhr.loaded / xhr.total) * 100);
-        } else {
-            progressBar.parentElement.classList.add('indeterminate');
-            progressLabel.textContent = `${(xhr.loaded / 1024).toFixed(0)} KB`;
+// Recolour the room, mark its clickable objects, and add it to the scene
+function setupRoom(glb) {
+    const meshColors = {
+        "Wall":       0x8892B0,  // light grey wall
+        "Table":      0x8892B0,  // light grey
+        "Mousepad":   0xF43535,  // red
+        "Plane001":   0x171717,  // black top
+        "FloorPlanks":0x8892B0,  // light grey floor
+        "Plane002":   0x171717,  // black floor
+        "Plane003":   0x8892B0,  // back walls
+        "Drawer020":  0x8892B0,
+        "Drawer021":  0x8892B0,
+        "Drawer022":  0x8892B0,
+        "Drawer":     0x6c748b,
+        "BookCactus": 0x6c748b,
+        "Plane028":   0x171717,
+        "Cube070":    0x171717,
+        "Cube070_1":  0x228B22,
+        "Cube060":    0x171717,
+        "Cube060_1":  0x000000,
+        "Cube060_2":  0x171717,
+        "Cube060_3":  0xF43535,
+        "Cube060_4":  0x6c748b,  // books
+        "Cube060_5":  0xF43535,
+        "Cube060_6":  0xFFFFFF,
+        "Cube084_2":  0x000000,
+        "Cube084_1":  0xF43535,
+        "Cube084":    0xFFFFFF,
+        "Cube004":    0xFFFFFF,  // cup
+        "Plane029_1": 0x171717,
+        "Plane029":   0xFFFFFF,  // window
+        "Plane022":   0x171717,
+        "Plane022_1": 0xF43535,
+        "Plane023_1": 0xF43535,
+        "Plane023":   0x171717,
+        "Cube073":    0x171717,
+        "Cube073_1":  0xF43535,
+        "Cube073_2":  0xFFFFFF,  // backpack
+        "Cube048_1":  0x228B22,  // book
+        "Cube048":    0x171717,  // book pages
+        "Cube005_3":  0x171717,
+        "Cube005_1":  0x228B22,  // green rubix
+        "Poster":     0xFFFFFF,
+        "Cube092_1":  0x228B22,  // skateboard
+        "Cube093":    0xFFFFFF,
+        "Cube093_1":  0x171717,
+        "Cube006":    0xFFFFFF,
+        "Cube017_1":  0xFFFFFF,
+    };
+    const hidden = new Set(["Plane030", "Plane030_1", "Plane030_2", "Cube018", "Cube018_1"]);
+
+    const hsl = {};
+    glb.scene.traverse(child => {
+        if (intersectObjectsNames.includes(child.name)) {
+            child.userData.interactive = true;
+            intersectObjects.push(child);
         }
-    },
-    function (error) {
+        if (hidden.has(child.name)) child.visible = false;
+        if (!child.isMesh) return;
+        child.castShadow = true;
+        child.receiveShadow = true;
+        if (meshColors[child.name] !== undefined) {
+            child.material = child.material.clone();
+            child.material.color.set(meshColors[child.name]);
+        } else {
+            const mats = Array.isArray(child.material) ? child.material : [child.material];
+            mats.forEach((mat, i) => {
+                if (!mat.color) return;
+                mat.color.getHSL(hsl);
+                if (hsl.h >= 0.65 && hsl.h <= 0.85 && hsl.s > 0.15) {
+                    const newMat = mat.clone();
+                    newMat.color.set(0xF43535);
+                    if (Array.isArray(child.material)) child.material[i] = newMat;
+                    else child.material = newMat;
+                }
+            });
+        }
+    });
+
+    intersectObjects.forEach(prepareGlow);
+
+    scene.add(glb.scene);
+}
+
+async function loadEverything() {
+    const roomDownload = download("/portfolio_room.glb", 250e3);
+    const bikeDownload = downloadOptional(BIKE.url, 3.4e6);
+    const dogDownload = downloadOptional(DOG.url, 55e3);
+    const boardDownload = downloadOptional(WHITEBOARD.url, 40e3);
+    const posterDownload = downloadOptional(BOARD_POSTER.url, 15e3);
+
+    let glb;
+    try {
+        glb = await roomDownload;
+    } catch (error) {
         console.error(error);
         loading.querySelector('h2').textContent = "Couldn't load the room";
         loading.querySelector('p').textContent = 'Please refresh the page, or use the bar at the bottom of the screen.';
         quickNav.classList.remove('hidden');
+        return;
     }
-);
+
+    setupRoom(glb);
+    setupLights(); // before the other models are prepared, so their shaders compile for the final lighting
+    // Each prepared model moves the bar a step through the last 10%, so it doesn't look stuck
+    const prepared = [
+        addPosterLogo(glb.scene),
+        loadBike(bikeDownload),
+        loadDog(dogDownload),
+        loadWhiteboard(boardDownload, posterDownload),
+    ];
+    const step = (100 - DOWNLOAD_SHARE) / (prepared.length + 1);
+    await Promise.all(prepared.map(p => p
+        .catch(err => console.error(err))
+        .then(() => setProgress(shownProgress + step))));
+
+    // Compile the remaining shaders and upload every texture now, instead of during the first
+    // frames after the loading screen closes, then let one frame render behind the screen
+    try { await renderer.compileAsync(scene, camera); } catch { /* only an optimisation */ }
+    scene.traverse(o => o.isMesh && [].concat(o.material)
+        .forEach(m => Object.values(m).forEach(v => v?.isTexture && renderer.initTexture(v))));
+    await new Promise(requestAnimationFrame);
+
+    setProgress(100);
+    loading.classList.add('hidden');
+    if (window.startLogoAnimation) window.startLogoAnimation();
+    else window.showWelcome();
+}
+loadEverything();
 
 // ---------- Wall poster: blank until the welcome closes, then the intro logo ----------
 // The model's "HELLO, WORLD." is 3D text geometry, so it's hidden as soon as the
@@ -951,6 +997,15 @@ async function addPosterLogo(root) {
     await loadPosterFonts();
     drawPosterLogo(canvas);
     texture.needsUpdate = true;
+
+    // Compile its shader and upload its texture while the loading screen is up, so the reveal
+    // doesn't stall a frame (three.js skips hidden objects, so show it briefly behind the screen)
+    if (!panel.visible) {
+        panel.visible = true;
+        try { await renderer.compileAsync(panel, camera, scene); } catch { /* only an optimisation */ }
+        renderer.initTexture(texture);
+        panel.visible = false;
+    }
 }
 
 function revealPosterLogo() {
