@@ -30,6 +30,7 @@
     {
         "@context": "https://schema.org",
         "@type": "Person",
+        "@id": "https://jordanhess.co.za/#jordan",
         "name": "Jordan Hess",
         "jobTitle": "Frontend Developer",
         "description": "Frontend developer in Cape Town, South Africa.",
@@ -124,6 +125,12 @@
         <canvas id="portfolio-canvas" aria-label="Interactive 3D room. Click objects to explore."></canvas>
     </div>
 
+    <!--Nameplate: visible from the first paint, so search engines see who and where this site is about-->
+    <header class="nameplate">
+        <h1>Jordan Hess <span>Frontend Developer in Cape Town</span></h1>
+        <p>I build fast, interactive websites and web apps with JavaScript, React, Next.js and Three.js. <a href="/projects/">See my projects</a></p>
+    </header>
+
     <!--Loading screen-->
     <div id="loading" class="loading">
         <h2>Loading...</h2>
@@ -162,7 +169,7 @@
     <div id="welcome" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
         <div class="poster panel">
             <button id="welcome-exit-button" class="popup-close" aria-label="Close">&times;</button>
-            <h1 id="welcome-title">Hey, I'm Jordan.</h1>
+            <h2 id="welcome-title">Hey, I'm Jordan.</h2>
             <p class="poster-lede">A frontend developer in Cape Town. Welcome to my room. Click things.</p>
             <ul class="poster-guide">
                 <li><span class="swatch swatch-red"></span><span>The <strong>Portfolio sign</strong> opens my CV and projects</span></li>
@@ -211,7 +218,7 @@
                         <section class="portfolio-section" id="about-me">
                             <h2>About me</h2>
                             <div class="about">
-                                <p class="about-bio">A frontend developer from Cape Town. I enjoy UI/UX design, gaming and systems programming. I really believe that, one day, I can make a significant impact in this industry. I was once asked how badly do I want this? How hungry am I? Well... I'm starving.</p>
+                                <p class="about-bio">A frontend developer based in Cape Town, South Africa. I enjoy UI/UX design, gaming and systems programming. I really believe that, one day, I can make a significant impact in this industry. I was once asked how badly do I want this? How hungry am I? Well... I'm starving.</p>
                                 <dl class="spec">
                                     <div><dt>Name</dt><dd>Jordan Hess</dd></div>
                                     <div><dt>Based in</dt><dd>Cape Town</dd></div>
@@ -308,6 +315,7 @@
                                         <div class="project-links">
                                             <a class="btn btn-red" href="https://managementsystemhub.netlify.app/" target="_blank" rel="noopener">Live site</a>
                                             <a class="btn btn-ghost" href="https://github.com/jordan-hess/managementSystem" target="_blank" rel="noopener">Code</a>
+                                            <a class="btn btn-ghost" href="/projects/opshub/">Case study</a>
                                         </div>
                                     </div>
                                 </article>
@@ -322,6 +330,7 @@
                                         <div class="project-links">
                                             <a class="btn btn-red" href="https://trackmymone.netlify.app/" target="_blank" rel="noopener">Live site</a>
                                             <a class="btn btn-ghost" href="https://github.com/jordan-hess/financialtracker" target="_blank" rel="noopener">Code</a>
+                                            <a class="btn btn-ghost" href="/projects/financial-tracker/">Case study</a>
                                         </div>
                                     </div>
                                 </article>
@@ -336,6 +345,7 @@
                                         <div class="project-links">
                                             <a class="btn btn-red" href="https://tattooden.netlify.app/" target="_blank" rel="noopener">Live site</a>
                                             <a class="btn btn-ghost" href="https://github.com/jordan-hess/TattooDen" target="_blank" rel="noopener">Code</a>
+                                            <a class="btn btn-ghost" href="/projects/tattoo-den/">Case study</a>
                                         </div>
                                     </div>
                                 </article>
@@ -350,10 +360,12 @@
                                         <div class="project-links">
                                             <a class="btn btn-red" href="https://wizardly-allen-5f5018.netlify.app/" target="_blank" rel="noopener">Live site</a>
                                             <a class="btn btn-ghost" href="https://github.com/jordan-hess/js-calculator" target="_blank" rel="noopener">Code</a>
+                                            <a class="btn btn-ghost" href="/projects/calculator/">Case study</a>
                                         </div>
                                     </div>
                                 </article>
                             </div>
+                            <p class="projects-more"><a href="/projects/">All projects, with write-ups &rarr;</a></p>
                         </section>
 
                         <!-- Contact -->
