@@ -1,0 +1,190 @@
+/* Project pages: plain, readable pages in the room's colours */
+:root {
+    --red: #F43535;
+    --red-deep: #c42424;
+    --ink: #171717;
+    --slate: #8892B0;
+    --cream: #ECE8D6;
+    --paper: #f6f3e7;
+    --muted: #55534b;
+    --line: #d8d3bd;
+
+    --font-display: "Bowlby One SC", "Arial Black", sans-serif;
+    --font-body: "Jersey 15", "Courier New", monospace;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+    font-family: var(--font-body);
+    font-size: 20px;
+    line-height: 1.4;
+    background: var(--cream);
+    color: var(--ink);
+}
+
+a { color: inherit; }
+img { max-width: 100%; height: auto; display: block; }
+
+:focus-visible { outline: 2px solid var(--red); outline-offset: 3px; }
+
+/* Header */
+.site-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 24px;
+    padding: 16px clamp(16px, 4vw, 40px);
+    background: var(--ink);
+    color: var(--cream);
+}
+
+.brand {
+    font-family: var(--font-display);
+    font-size: 1.3rem;
+    line-height: 1;
+    text-decoration: none;
+}
+.brand span {
+    display: block;
+    margin-top: 4px;
+    font-family: var(--font-body);
+    font-size: 1rem;
+    color: var(--red);
+}
+
+.site-header nav { display: flex; gap: 20px; }
+.site-header nav a {
+    text-decoration: none;
+    border-bottom: 2px solid transparent;
+}
+.site-header nav a:hover { border-bottom-color: var(--red); }
+
+/* Shared page body */
+main {
+    width: min(960px, 100%);
+    margin: 0 auto;
+    padding: 32px clamp(16px, 4vw, 40px) 56px;
+}
+
+.crumbs { font-size: 0.95rem; color: var(--muted); margin-bottom: 18px; }
+.crumbs a { text-decoration-color: var(--red); text-underline-offset: 3px; }
+
+h1 {
+    font-family: var(--font-display);
+    font-weight: normal;
+    font-size: clamp(2.2rem, 6vw, 3.4rem);
+    line-height: 0.95;
+    letter-spacing: -1px;
+}
+
+h2 {
+    font-family: var(--font-display);
+    font-weight: normal;
+    font-size: 1.5rem;
+    line-height: 1.05;
+}
+
+.lede {
+    max-width: 60ch;
+    margin-top: 14px;
+    font-size: 1.3rem;
+}
+
+.chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    list-style: none;
+    margin-top: 16px;
+}
+.chips li {
+    padding: 2px 10px;
+    background: var(--ink);
+    color: var(--cream);
+    font-size: 0.95rem;
+}
+
+/* Buttons, matching the room's */
+.actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 22px; }
+
+.btn {
+    display: inline-block;
+    padding: 8px 18px;
+    border: 2px solid transparent;
+    text-decoration: none;
+    transition: transform 0.12s;
+}
+.btn-red { background: var(--red); color: #fff; box-shadow: 0 4px 0 var(--red-deep); }
+.btn-red:hover { transform: translateY(-1px); }
+.btn-red:active { transform: translateY(4px); box-shadow: none; }
+.btn-ghost { border-color: var(--ink); }
+.btn-ghost:hover { background: var(--ink); color: var(--cream); }
+
+/* Case study */
+.shot {
+    margin-top: 32px;
+    border: 2px solid var(--ink);
+    box-shadow: 0 10px 0 rgba(0, 0, 0, 0.12);
+    background: #000;
+}
+
+.case section { margin-top: 36px; max-width: 65ch; }
+.case section p { margin-top: 10px; }
+
+.next {
+    margin-top: 44px;
+    padding-top: 18px;
+    border-top: 2px solid var(--line);
+}
+.next a { text-decoration-color: var(--red); text-underline-offset: 3px; }
+
+/* Listing */
+.grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 24px;
+    list-style: none;
+    margin-top: 32px;
+}
+
+.card {
+    display: flex;
+    flex-direction: column;
+    padding: 14px;
+    background: var(--paper);
+    border: 2px solid var(--ink);
+    box-shadow: 0 6px 0 rgba(0, 0, 0, 0.12);
+}
+
+.card a { text-decoration: none; }
+.card img {
+    width: 100%;
+    height: 180px;
+    object-fit: cover;
+    object-position: top;
+    border: 1px solid var(--line);
+}
+.card h2 { margin-top: 14px; }
+.card a:hover h2 { color: var(--red); }
+.card p { margin-top: 8px; color: var(--muted); }
+
+/* Footer */
+.site-footer {
+    padding: 24px clamp(16px, 4vw, 40px);
+    background: var(--ink);
+    color: var(--slate);
+    font-size: 1rem;
+}
+.site-footer p + p { margin-top: 6px; }
+.site-footer a { color: var(--cream); text-decoration-color: var(--red); text-underline-offset: 3px; }
+
+@media (max-width: 600px) {
+    body { font-size: 18px; }
+    .site-header { align-items: flex-start; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    * { transition-duration: 0.01ms !important; }
+}

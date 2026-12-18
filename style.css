@@ -61,6 +61,53 @@ button, a { font: inherit; }
 }
 
 /* ==========================================================================
+   Nameplate: the page's h1, a small label over the room
+   ========================================================================== */
+.nameplate {
+    position: fixed;
+    top: calc(14px + env(safe-area-inset-top));
+    left: calc(14px + env(safe-area-inset-left));
+    z-index: 80;
+    max-width: min(340px, calc(100vw - 28px));
+    padding: 10px 14px 12px;
+    background: rgba(23, 23, 23, 0.9);
+    border: 2px solid #000;
+    box-shadow: 0 6px 0 rgba(0, 0, 0, 0.35);
+    color: var(--cream);
+    pointer-events: none; /* let drags reach the room; links opt back in */
+}
+
+.nameplate h1 {
+    font-family: var(--font-display);
+    font-size: 1.3rem;
+    font-weight: normal;
+    line-height: 1;
+}
+
+.nameplate h1 span {
+    display: block;
+    margin-top: 4px;
+    font-family: var(--font-body);
+    font-size: 1.05rem;
+    color: var(--red);
+}
+
+.nameplate p {
+    margin-top: 6px;
+    font-size: 0.9rem;
+    line-height: 1.2;
+    color: var(--screen-muted);
+}
+
+.nameplate a {
+    pointer-events: auto;
+    color: var(--cream);
+    text-decoration: underline;
+    text-decoration-color: var(--red);
+    text-underline-offset: 3px;
+}
+
+/* ==========================================================================
    Loading screen
    ========================================================================== */
 .loading {
@@ -318,7 +365,7 @@ button, a { font: inherit; }
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
 }
 
-.poster h1 {
+.poster h2 {
     font-family: var(--font-display);
     font-size: clamp(2.2rem, 7vw, 3.1rem);
     line-height: 0.95;
@@ -667,6 +714,16 @@ button, a { font: inherit; }
 .contact-list a:hover { color: #fff; text-decoration-thickness: 2px; }
 
 .contact-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+
+.projects-more { margin-top: 18px; }
+.projects-more a {
+    color: var(--screen-text);
+    text-decoration: underline;
+    text-decoration-color: var(--red);
+    text-underline-offset: 4px;
+}
+
+.project-links { flex-wrap: wrap; }
 
 /* Typing animation cursor */
 @keyframes blink-cursor {
@@ -1083,6 +1140,11 @@ button, a { font: inherit; }
     .float-text { font-size: 1.1rem; }
 
     .slot { width: 66px; height: 56px; font-size: 0.85rem; }
+
+    .nameplate { padding: 8px 10px 9px; max-width: min(260px, calc(100vw - 24px)); top: calc(10px + env(safe-area-inset-top)); left: calc(10px + env(safe-area-inset-left)); }
+    .nameplate h1 { font-size: 1.05rem; }
+    .nameplate h1 span { font-size: 0.9rem; }
+    .nameplate p { font-size: 0.8rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {
